@@ -36,22 +36,22 @@ enum Location {
 }
 
 /// This is our marker components, so we can keep track of the various in-game entities
-#[derive(Component)]
+#[derive(Component, Default, Clone)]
 struct Miner;
 
-#[derive(Component)]
+#[derive(Component, Default, Clone)]
 struct House;
 
-#[derive(Component)]
+#[derive(Component, Default, Clone)]
 struct Smelter;
 
-#[derive(Component)]
+#[derive(Component, Default, Clone)]
 struct Mushroom;
 
-#[derive(Component)]
+#[derive(Component, Default, Clone)]
 struct Ore;
 
-#[derive(Component)]
+#[derive(Component, Default, Clone)]
 struct Merchant;
 
 // Various actions our Miner can perform
@@ -91,26 +91,26 @@ struct GoToMerchantAction;
 
 // All of our State fields
 
-#[derive(Component, Clone, DatumComponent)]
+#[derive(Component, Default, Clone, DatumComponent)]
 struct Hunger(f64);
 
-#[derive(Component, Clone, DatumComponent)]
+#[derive(Component, Default, Clone, DatumComponent)]
 struct Energy(f64);
 
-#[derive(Component, Clone, EnumComponent)]
+#[derive(Component, Default, Clone, EnumComponent)]
 struct AtLocation(Location);
 
-#[derive(Component, Clone, DatumComponent)]
+#[derive(Component, Default, Clone, DatumComponent)]
 struct HasOre(bool);
 
-#[derive(Component, Clone, DatumComponent)]
+#[derive(Component, Default, Clone, DatumComponent)]
 struct HasMetal(bool);
 
-#[derive(Component, Clone, DatumComponent)]
+#[derive(Component, Default, Clone, DatumComponent)]
 struct GoldAmount(i64);
 
 // UI elements
-#[derive(Component)]
+#[derive(Component, Default, Clone)]
 struct NeedsText;
 
 fn startup(mut commands: Commands, window: Single<&Window>) {
@@ -184,68 +184,59 @@ fn startup(mut commands: Commands, window: Single<&Window>) {
             .with_mutator(AtLocation::set(Location::Merchant))
             .set_cost(5);
 
-        let (planner, components) = create_planner!({
-            actions: [
-                (EatAction, eat_action),
-                (SleepAction, sleep_action),
-                (MineOreAction, mine_ore_action),
-                (SmeltOreAction, smelt_ore_action),
-                (SellMetalAction, sell_metal_action),
-                //
-                (GoToOutsideAction, go_to_outside_action),
-                (GoToHouseAction, go_to_house_action),
-                (GoToMushroomAction, go_to_mushroom_action),
-                (GoToOreAction, go_to_ore_action),
-                (GoToSmelterAction, go_to_smelter_action),
-                (GoToMerchantAction, go_to_merchant_action),
-            ],
-            state: [GoldAmount(0), Hunger(25.0), Energy(75.0), AtLocation(Location::Outside), HasOre(false), HasMetal(false)],
-            goals: [gold_goal],
+        commands.spawn_scene(bsn! {
+            Name::new("Miner")
+            Miner
+            Planner::new({vec![gold_goal]})
+            ActionRef<EatAction>(eat_action)
+            ActionRef<SleepAction>(sleep_action)
+            ActionRef<MineOreAction>(mine_ore_action)
+            ActionRef<SmeltOreAction>(smelt_ore_action)
+            ActionRef<SellMetalAction>(sell_metal_action)
+            ActionRef<GoToOutsideAction>(go_to_outside_action)
+            ActionRef<GoToHouseAction>(go_to_house_action)
+            ActionRef<GoToMushroomAction>(go_to_mushroom_action)
+            ActionRef<GoToOreAction>(go_to_ore_action)
+            ActionRef<GoToSmelterAction>(go_to_smelter_action)
+            ActionRef<GoToMerchantAction>(go_to_merchant_action)
+            GoldAmount(0)
+            Hunger(25.0)
+            Energy(75.0)
+            AtLocation(Location::Outside)
+            HasOre(false)
+            HasMetal(false)
+            Visibility::default()
+            Transform::from_translation(Vec3::ZERO.with_x(50.0 * i as f32))
+
+            Children [
+                Transform::from_translation(Vec3::new(10.0, -10.0, 10.0))
+                Text2d("")
+                TextFont {
+                    font_size: FontSize::Px(18.0),
+                }
+                bevy::sprite::Anchor::TOP_LEFT
+                NeedsText
+            ]
         });
-
-        let text_style = TextFont {
-            font_size: 18.0.into(),
-            ..default()
-        };
-
-        commands
-            .spawn((
-                Name::new("Miner"),
-                Miner,
-                planner,
-                components,
-                Visibility::default(),
-                Transform::from_translation(Vec3::ZERO.with_x(50.0 * i as f32)),
-                GlobalTransform::from_translation(Vec3::ZERO.with_x(50.0 * i as f32)),
-            ))
-            .with_children(|subcommands| {
-                subcommands.spawn((
-                    Transform::from_translation(Vec3::new(10.0, -10.0, 10.0)),
-                    Text2d("".into()),
-                    text_style,
-                    bevy::sprite::Anchor::TOP_LEFT,
-                    NeedsText,
-                ));
-            });
     }
 
-    commands.spawn((
-        Name::new("House"),
-        House,
-        Transform::from_translation(Vec3::new(100.0, 100.0, 0.0)),
-    ));
+    commands.spawn_scene(bsn! {
+        Name::new("House")
+        House
+        Transform::from_translation(Vec3::new(100.0, 100.0, 0.0))
+    });
 
-    commands.spawn((
-        Name::new("Smelter"),
-        Smelter,
-        Transform::from_translation(Vec3::new(0.0, -200.0, 0.0)),
-    ));
+    commands.spawn_scene(bsn! {
+        Name::new("Smelter")
+        Smelter
+        Transform::from_translation(Vec3::new(0.0, -200.0, 0.0))
+    });
 
-    commands.spawn((
-        Name::new("Merchant"),
-        Merchant,
-        Transform::from_translation(Vec3::new(-300.0, -50.0, 0.0)),
-    ));
+    commands.spawn_scene(bsn! {
+        Name::new("Merchant")
+        Merchant
+        Transform::from_translation(Vec3::new(-300.0, -50.0, 0.0))
+    });
 
     let window_height = window.height() / 2.0;
     let window_width = window.width() / 2.0;
@@ -256,22 +247,22 @@ fn startup(mut commands: Commands, window: Single<&Window>) {
     for _i in 0..3 {
         let y = rng.random_range(-window_height..window_height);
         let x = rng.random_range(-window_width..window_width);
-        commands.spawn((
-            Name::new("Mushroom"),
-            Mushroom,
-            Transform::from_translation(Vec3::new(x, y, 0.0)),
-        ));
+        commands.spawn_scene(bsn! {
+            Name::new("Mushroom")
+            Mushroom
+            Transform::from_translation(Vec3::new(x, y, 0.0))
+        });
     }
 
     // Spawn 10 ores we can mine as well
     for _i in 0..10 {
         let y = rng.random_range(-window_height..window_height);
         let x = rng.random_range(-window_width..window_width);
-        commands.spawn((
-            Name::new("Ore"),
-            Ore,
-            Transform::from_translation(Vec3::new(x, y, 0.0)),
-        ));
+        commands.spawn_scene(bsn! {
+            Name::new("Ore")
+            Ore
+            Transform::from_translation(Vec3::new(x, y, 0.0))
+        });
     }
 
     // Spawn a camera so we see something
@@ -291,11 +282,11 @@ fn spawn_random_mushroom(
         let mut rng = rand::rng();
         let y = rng.random_range(-window_height..window_height);
         let x = rng.random_range(-window_width..window_width);
-        commands.spawn((
-            Name::new("Mushroom"),
-            Mushroom,
-            Transform::from_translation(Vec3::new(x, y, 0.0)),
-        ));
+        commands.spawn_scene(bsn! {
+            Name::new("Mushroom")
+            Mushroom
+            Transform::from_translation(Vec3::new(x, y, 0.0))
+        });
     }
 }
 
@@ -312,11 +303,11 @@ fn spawn_random_ore(
         let mut rng = rand::rng();
         let y = rng.random_range(-window_height..window_height);
         let x = rng.random_range(-window_width..window_width);
-        commands.spawn((
-            Name::new("Ore"),
-            Ore,
-            Transform::from_translation(Vec3::new(x, y, 0.0)),
-        ));
+        commands.spawn_scene(bsn! {
+            Name::new("Ore")
+            Ore
+            Transform::from_translation(Vec3::new(x, y, 0.0))
+        });
     }
 }
 
@@ -902,6 +893,27 @@ fn update_plan(planners: Query<Entity, With<Planner>>, mut commands: Commands) {
 fn main() {
     let mut app = App::new();
 
+    register_components!(
+        app,
+        [Hunger, Energy, AtLocation, HasOre, HasMetal, GoldAmount]
+    );
+    register_actions!(
+        app,
+        [
+            EatAction,
+            SleepAction,
+            MineOreAction,
+            SmeltOreAction,
+            SellMetalAction,
+            GoToOutsideAction,
+            GoToHouseAction,
+            GoToMushroomAction,
+            GoToOreAction,
+            GoToSmelterAction,
+            GoToMerchantAction
+        ]
+    );
+
     app.add_plugins(DefaultPlugins.set(WindowPlugin {
         primary_window: Some(Window {
             canvas: Some("#example-canvas".into()),
@@ -938,27 +950,6 @@ fn main() {
             over_time_needs_change.run_if(on_timer(Duration::from_millis(100))),
             print_current_local_state.run_if(on_timer(Duration::from_millis(50))),
         ),
-    );
-
-    register_components!(
-        app,
-        [Hunger, Energy, AtLocation, HasOre, HasMetal, GoldAmount]
-    );
-    register_actions!(
-        app,
-        [
-            EatAction,
-            SleepAction,
-            MineOreAction,
-            SmeltOreAction,
-            SellMetalAction,
-            GoToOutsideAction,
-            GoToHouseAction,
-            GoToMushroomAction,
-            GoToOreAction,
-            GoToSmelterAction,
-            GoToMerchantAction
-        ]
     );
     app.run();
 }

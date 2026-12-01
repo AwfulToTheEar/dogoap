@@ -78,45 +78,45 @@ struct Money(i64);
 
 // Markers
 
-#[derive(Component)]
+#[derive(Component, Default, Clone)]
 struct Agent;
 
-#[derive(Component, Default)]
+#[derive(Component, Default, Clone)]
 struct Customer {
     order: Option<Entity>,
 }
 
-#[derive(Component)]
+#[derive(Component, Default, Clone)]
 struct Worker;
 
-#[derive(Component)]
+#[derive(Component, Default, Clone)]
 struct LemonadeMaker;
 
-#[derive(Component)]
+#[derive(Component, Default, Clone)]
 struct Chair;
 
-#[derive(Component, Default)]
+#[derive(Component, Default, Clone)]
 struct OrderDesk {
     // Derived each frame from presence and occupancy
     can_take_order: bool,
     current_order: Option<Entity>,
 }
 
-#[derive(Component, Default)]
+#[derive(Component, Default, Clone)]
 struct OrderSession {
     customer: Option<Entity>,
     worker: Option<Entity>,
     timer: Option<Timer>,
 }
 
-#[derive(Component, Default)]
+#[derive(Component, Default, Clone)]
 struct ServeSession {
     customer: Option<Entity>,
     worker: Option<Entity>,
     timer: Option<Timer>,
 }
 
-#[derive(Component)]
+#[derive(Component, Default, Clone)]
 struct Order {
     items_to_produce: VecDeque<Item>,
 }
@@ -128,19 +128,19 @@ enum Item {
     Lemonade,
 }
 
-#[derive(Component)]
+#[derive(Component, Default, Clone)]
 struct StateDebugText;
 
-#[derive(Component)]
+#[derive(Component, Default, Clone)]
 struct MoneyText;
 
-#[derive(Component)]
+#[derive(Component, Default, Clone)]
 struct MoveTo(Vec3);
 
-#[derive(Component)]
+#[derive(Component, Default, Clone)]
 struct ActionProgress(Timer);
 
-#[derive(Component)]
+#[derive(Component, Default, Clone)]
 struct IdleWanderTimer(Timer);
 
 // Small helpers to de-duplicate common patterns
@@ -219,7 +219,12 @@ fn remove_if<C: Component>(commands: &mut Commands, e: Entity, cond: bool) {
     }
 }
 
-fn session_step(time: &Time, timer: &mut Option<Timer>, both_present: bool, start_secs: Option<f32>) -> bool {
+fn session_step(
+    time: &Time,
+    timer: &mut Option<Timer>,
+    both_present: bool,
+    start_secs: Option<f32>,
+) -> bool {
     if timer.is_some() && !both_present {
         *timer = None;
         return false;
@@ -238,7 +243,7 @@ fn session_step(time: &Time, timer: &mut Option<Timer>, both_present: bool, star
     false
 }
 
-fn spawn_labeled<T: Component>(
+fn spawn_labeled<T: Component + Default + Clone + Unpin>(
     commands: &mut Commands,
     name: &str,
     marker: T,
@@ -246,58 +251,61 @@ fn spawn_labeled<T: Component>(
     label: &str,
     label_offset: Vec3,
 ) {
+    let name = name.to_string();
     commands
-        .spawn((
-            Name::new(name.to_string()),
-            marker,
-            InheritedVisibility::default(),
-            Transform::from_translation(pos),
-        )).with_children(|sub| {
-            sub.spawn((
-                Transform::from_translation(label_offset),
-                Text2d(label.into()),
-                TextFont { font_size: 12.0.into(), ..default() },
-                bevy::sprite::Anchor::TOP_LEFT,
-            ));
+        .spawn_scene(bsn! {
+            Name::new(name)
+            marker
+            InheritedVisibility
+            Transform::from_translation(pos)
+
+            Children [
+                Transform::from_translation(label_offset)
+                Text2d(label)
+                TextFont {
+                    font_size: FontSize::Px(12.)
+                }
+                bevy::sprite::Anchor::TOP_LEFT
+            ]
         });
 }
 
 // Datums ("state fields")
 
-#[derive(Component, Clone, DatumComponent)]
+#[derive(Component, Default, Clone, DatumComponent)]
 struct Thirst(f64);
 
-#[derive(Component, Clone, EnumComponent)]
+#[derive(Component, Default, Clone, EnumComponent)]
 struct CarryingItem(Item);
 
-#[derive(Component, Clone, DatumComponent)]
+#[derive(Component, Default, Clone, DatumComponent)]
 struct PlacedOrder(bool);
 
-#[derive(Component, Clone, DatumComponent)]
+#[derive(Component, Default, Clone, DatumComponent)]
 struct OrderReady(bool);
 
-#[derive(Component, Clone, DatumComponent)]
+#[derive(Component, Default, Clone, DatumComponent)]
 struct AtOrderDesk(bool);
 
-#[derive(Component, Clone, DatumComponent)]
+#[derive(Component, Default, Clone, DatumComponent)]
 struct AtLemonadeMaker(bool);
 
-#[derive(Component, Clone, DatumComponent)]
+#[derive(Component, Default, Clone, DatumComponent)]
 struct AtChair(bool);
 
-#[derive(Component, Clone, DatumComponent)]
+#[derive(Component, Default, Clone, DatumComponent)]
 struct ShouldGoToOrderDesk(bool);
 
-#[derive(Component, Clone, DatumComponent)]
+#[derive(Component, Default, Clone, DatumComponent)]
 struct HasPendingOrder(bool);
 
-#[derive(Component, Clone, DatumComponent)]
+#[derive(Component, Default, Clone, DatumComponent)]
 struct ServedOrder(bool);
 
-#[derive(Component, Clone, DatumComponent)]
+#[derive(Component, Default, Clone, DatumComponent)]
 struct OrderTaken(bool);
 
-#[derive(Component, Clone, DatumComponent)]
+#[derive(Component, Default, Clone, DatumComponent)]
 struct Energy(f64);
 
 // Actions
@@ -442,17 +450,34 @@ fn main() {
         // Re-derive post-exec so invariants and next-frame logic see fresh facts
         .add_systems(
             FixedUpdate,
-            (derive_at_stations, derive_has_pending_order, derive_can_take_order)
+            (
+                derive_at_stations,
+                derive_has_pending_order,
+                derive_can_take_order,
+            )
                 .in_set(ExampleSystems::PostSense),
         )
-        .add_systems(FixedUpdate, check_invariants.in_set(ExampleSystems::Invariants))
+        .add_systems(
+            FixedUpdate,
+            check_invariants.in_set(ExampleSystems::Invariants),
+        )
         .run();
 }
 
 fn setup(mut commands: Commands) {
     // Customers
-    spawn_customer(&mut commands, "Customer 1", 12.0, Vec3::new(-200.0, -100.0, 1.0));
-    spawn_customer(&mut commands, "Customer 2", 0.0, Vec3::new(-240.0, -100.0, 1.0));
+    spawn_customer(
+        &mut commands,
+        "Customer 1",
+        12.0,
+        Vec3::new(-200.0, -100.0, 1.0),
+    );
+    spawn_customer(
+        &mut commands,
+        "Customer 2",
+        0.0,
+        Vec3::new(-240.0, -100.0, 1.0),
+    );
 
     // Workers
     spawn_worker(&mut commands, Vec3::new(140.0, -100.0, 1.0));
@@ -468,21 +493,22 @@ fn setup(mut commands: Commands) {
     );
 
     commands
-        .spawn((
-            Name::new("OrderDesk"),
-            OrderDesk::default(),
-            OrderSession::default(),
-            ServeSession::default(),
-            InheritedVisibility::default(),
-            Transform::from_xyz(-100.0, 0.0, 1.0),
-        ))
-        .with_children(|sub| {
-            sub.spawn((
-                Transform::from_translation(Vec3::new(0.0, 50.0, 10.0)),
-                Text2d("Order Desk".into()),
-                TextFont { font_size: 12.0.into(), ..default() },
-                bevy::sprite::Anchor::TOP_LEFT,
-            ));
+        .spawn_scene(bsn! {
+            Name::new("OrderDesk")
+            OrderDesk
+            OrderSession
+            ServeSession
+            InheritedVisibility
+            Transform::from_xyz(-100.0, 0.0, 1.0)
+
+            Children [
+                Transform::from_translation(Vec3::new(0.0, 50.0, 10.0))
+                Text2d("Order Desk")
+                TextFont {
+                    font_size: FontSize::Px(12.0)
+                }
+                bevy::sprite::Anchor::TOP_LEFT
+            ]
         });
 
     // Chair
@@ -499,13 +525,15 @@ fn setup(mut commands: Commands) {
     commands.spawn(Camera2d);
 
     // Money UI
-    commands.spawn((
-        Transform::from_translation(Vec3::new(-360.0, 220.0, 100.0)),
-        Text2d("Money: 0".into()),
-        TextFont { font_size: 16.0.into(), ..default() },
-        bevy::sprite::Anchor::TOP_LEFT,
-        MoneyText,
-    ));
+    commands.spawn_scene(bsn! {
+        Transform::from_translation(Vec3::new(-360.0, 220.0, 100.0))
+        Text2d("Money: 0")
+        TextFont {
+            font_size: FontSize::Px(16.0)
+        }
+        bevy::sprite::Anchor::TOP_LEFT
+        MoneyText
+    });
 }
 
 fn spawn_customer(commands: &mut Commands, name: &str, thirst_initial: f64, pos: Vec3) {
@@ -541,44 +569,36 @@ fn spawn_customer(commands: &mut Commands, name: &str, thirst_initial: f64, pos:
         .with_precondition(AtOrderDesk::is(false))
         .with_mutator(AtOrderDesk::set(true));
 
-    let (planner, state) = create_planner!({
-        actions: [
-            (DrinkLemonade, drink),
-            (PickupOrder, pickup),
-            (WaitForOrder, wait),
-            (PlaceOrder, place),
-            (GoToOrderDesk, go_to_desk),
-        ],
-        state: [
-            Thirst(thirst_initial),
-            CarryingItem(Item::Nothing),
-            PlacedOrder(false),
-            OrderReady(false),
-            AtOrderDesk(false),
-            AtLemonadeMaker(false),
-        ],
-        goals: [customer_goal],
-    });
+    let name = name.to_string();
 
-    commands
-        .spawn((
-            Agent,
-            Name::new(name.to_string()),
-            Customer::default(),
-            InheritedVisibility::default(),
-            planner,
-            state,
-            Transform::from_translation(pos),
-        ))
-        .with_children(|sub| {
-            sub.spawn((
-                Transform::from_translation(Vec3::new(-70.0, 0.0, 10.0)),
-                Text2d("".into()),
-                TextFont { font_size: 12.0.into(), ..default() },
-                bevy::sprite::Anchor::TOP_LEFT,
-                StateDebugText,
-            ));
-        });
+    commands.spawn_scene(bsn! {
+        Agent
+        Name::new(name)
+        Customer
+        Planner::new({vec![customer_goal]})
+        ActionRef<DrinkLemonade>(drink)
+        ActionRef<PickupOrder>(pickup)
+        ActionRef<WaitForOrder>(wait)
+        ActionRef<PlaceOrder>(place)
+        ActionRef<GoToOrderDesk>(go_to_desk)
+        Thirst(thirst_initial)
+        CarryingItem(Item::Nothing)
+        PlacedOrder(false)
+        OrderReady(false)
+        AtOrderDesk(false)
+        AtLemonadeMaker(false)
+        InheritedVisibility
+        Transform::from_translation(pos)
+        Children [
+            Transform::from_translation(Vec3::new(-70.0, 0.0, 10.0))
+            Text2d("")
+            TextFont {
+                font_size: FontSize::Px(12.0)
+            }
+            bevy::sprite::Anchor::TOP_LEFT
+            StateDebugText
+        ]
+    });
 }
 
 fn spawn_worker(commands: &mut Commands, pos: Vec3) {
@@ -625,51 +645,42 @@ fn spawn_worker(commands: &mut Commands, pos: Vec3) {
         .with_mutator(AtOrderDesk::set(false))
         .with_mutator(AtLemonadeMaker::set(false));
 
-    let worker_goal = Goal::from_reqs(&[ShouldGoToOrderDesk::is(false), HasPendingOrder::is(false)]);
+    let worker_goal =
+        Goal::from_reqs(&[ShouldGoToOrderDesk::is(false), HasPendingOrder::is(false)]);
 
-    let (planner, state) = create_planner!({
-        actions: [
-            (TakeOrder, take_order),
-            (ServeOrder, serve),
-            (ProduceLemonade, produce),
-            (GoToLemonadeMaker, go_to_maker),
-            (GoToChair, go_to_chair),
-            (GoToOrderDesk, go_to_desk),
-            (Rest, rest),
-        ],
-        state: [
-            CarryingItem(Item::Nothing),
-            HasPendingOrder(false),
-            AtOrderDesk(false),
-            AtLemonadeMaker(false),
-            AtChair(false),
-            ShouldGoToOrderDesk(false),
-            ServedOrder(false),
-            OrderTaken(false),
-            Energy(0.7),
-        ],
-        goals: [worker_goal],
+    commands.spawn_scene(bsn! {
+        Agent
+        Name::new("Worker")
+        Worker
+        Planner::new({vec![worker_goal]})
+        ActionRef<TakeOrder>(take_order)
+        ActionRef<ServeOrder>(serve)
+        ActionRef<ProduceLemonade>(produce)
+        ActionRef<GoToLemonadeMaker>(go_to_maker)
+        ActionRef<GoToChair>(go_to_chair)
+        ActionRef<GoToOrderDesk>(go_to_desk)
+        ActionRef<Rest>(rest)
+        CarryingItem(Item::Nothing)
+        HasPendingOrder(false)
+        AtOrderDesk(false)
+        AtLemonadeMaker(false)
+        AtChair(false)
+        ShouldGoToOrderDesk(false)
+        ServedOrder(false)
+        OrderTaken(false)
+        Energy(0.7)
+        InheritedVisibility
+        Transform::from_translation(pos)
+        Children [
+            Transform::from_translation(Vec3::new(50.0, 0.0, 10.0))
+            Text2d("")
+            TextFont {
+                font_size: FontSize::Px(12.0)
+            }
+            bevy::sprite::Anchor::TOP_LEFT
+            StateDebugText
+        ]
     });
-
-    commands
-        .spawn((
-            Agent,
-            Name::new("Worker"),
-            Worker,
-            InheritedVisibility::default(),
-            planner,
-            state,
-            Transform::from_translation(pos),
-        ))
-        .with_children(|sub| {
-            sub.spawn((
-                Transform::from_translation(Vec3::new(50.0, 0.0, 10.0)),
-                Text2d("".into()),
-                TextFont { font_size: 12.0.into(), ..default() },
-                bevy::sprite::Anchor::TOP_LEFT,
-                StateDebugText,
-            ));
-        });
 }
 
 // Derived data
@@ -680,12 +691,18 @@ fn derive_at_stations(
     q_chair: Query<&Transform, With<Chair>>,
     mut sets: ParamSet<(
         Query<(&Transform, &mut AtOrderDesk, &mut AtLemonadeMaker), With<Customer>>,
-        Query<(&Transform, &mut AtOrderDesk, &mut AtLemonadeMaker, &mut AtChair), With<Worker>>,
+        Query<
+            (
+                &Transform,
+                &mut AtOrderDesk,
+                &mut AtLemonadeMaker,
+                &mut AtChair,
+            ),
+            With<Worker>,
+        >,
     )>,
 ) {
-    let desk_t = q_desk
-        .single()
-        .expect("Exactly one OrderDesk expected");
+    let desk_t = q_desk.single().expect("Exactly one OrderDesk expected");
     let maker_t = q_maker
         .single()
         .expect("Exactly one LemonadeMaker expected");
@@ -698,9 +715,7 @@ fn derive_at_stations(
             at_maker.0 = t.translation.distance(maker_t.translation) <= ARRIVAL_RADIUS;
         }
     }
-    let chair_t = q_chair
-        .single()
-        .expect("Exactly one Chair expected");
+    let chair_t = q_chair.single().expect("Exactly one Chair expected");
 
     {
         let mut q_workers = sets.p1();
@@ -717,9 +732,7 @@ fn derive_has_pending_order(
     mut q_workers: Query<&mut HasPendingOrder, With<Worker>>,
     q_desk: Query<&OrderDesk>,
 ) {
-    let desk = q_desk
-        .single()
-        .expect("Exactly one OrderDesk expected");
+    let desk = q_desk.single().expect("Exactly one OrderDesk expected");
     let pending = desk.current_order.is_some();
     for mut has in q_workers.iter_mut() {
         has.0 = pending;
@@ -736,18 +749,14 @@ fn derive_can_take_order(
     q_customers: Query<&AtOrderDesk, With<Customer>>,
     q_workers: Query<&AtOrderDesk, With<Worker>>,
 ) {
-    let (_t, mut desk, order_session, serve_session) = q_desk
-        .single_mut()
-        .expect("Exactly one OrderDesk expected");
+    let (_t, mut desk, order_session, serve_session) =
+        q_desk.single_mut().expect("Exactly one OrderDesk expected");
     let cust_here = q_customers.iter().any(|a| a.0);
     let worker_here = q_workers.iter().any(|a| a.0);
     let order_active = order_session.and_then(|s| s.timer.as_ref()).is_some();
     let serve_active = serve_session.and_then(|s| s.timer.as_ref()).is_some();
-    desk.can_take_order = cust_here
-        && worker_here
-        && desk.current_order.is_none()
-        && !order_active
-        && !serve_active;
+    desk.can_take_order =
+        cust_here && worker_here && desk.current_order.is_none() && !order_active && !serve_active;
 }
 
 // General continuous behaviours
@@ -779,7 +788,10 @@ fn update_energy(
     }
 }
 
-fn update_customer_goal(mut commands: Commands, mut q: Query<(Entity, &mut Planner, &Thirst), With<Customer>>) {
+fn update_customer_goal(
+    mut commands: Commands,
+    mut q: Query<(Entity, &mut Planner, &Thirst), With<Customer>>,
+) {
     for (e, mut planner, thirst) in q.iter_mut() {
         if thirst.0 > THIRST_THRESHOLD {
             if planner.goals.is_empty() {
@@ -798,13 +810,16 @@ fn update_customer_goal(mut commands: Commands, mut q: Query<(Entity, &mut Plann
 
 fn update_worker_goal(
     mut commands: Commands,
-    mut q: Query<(
-        Entity,
-        &mut Planner,
-        &ShouldGoToOrderDesk,
-        &HasPendingOrder,
-        &Energy,
-    ), With<Worker>>,
+    mut q: Query<
+        (
+            Entity,
+            &mut Planner,
+            &ShouldGoToOrderDesk,
+            &HasPendingOrder,
+            &Energy,
+        ),
+        With<Worker>,
+    >,
 ) {
     for (e, mut planner, should_go, pending, energy) in q.iter_mut() {
         // Rest goal has priority when energy is low
@@ -817,7 +832,8 @@ fn update_worker_goal(
         // Otherwise, handle work/demand goal
         let needs_work = should_go.0 || pending.0;
         if needs_work {
-            let goal = Goal::from_reqs(&[ShouldGoToOrderDesk::is(false), HasPendingOrder::is(false)]);
+            let goal =
+                Goal::from_reqs(&[ShouldGoToOrderDesk::is(false), HasPendingOrder::is(false)]);
             set_goals_and_replan(&mut commands, e, &mut planner, vec![goal]);
         } else if !planner.goals.is_empty() {
             planner.goals.clear();
@@ -837,7 +853,11 @@ fn trigger_replanning(mut commands: Commands, q: Query<(Entity, &Planner)>) {
 
 // Execution systems (movement and actions)
 
-fn handle_move_to(mut commands: Commands, time: Res<Time>, mut q: Query<(Entity, &MoveTo, &mut Transform)>) {
+fn handle_move_to(
+    mut commands: Commands,
+    time: Res<Time>,
+    mut q: Query<(Entity, &MoveTo, &mut Transform)>,
+) {
     for (e, move_to, mut t) in q.iter_mut() {
         let dest = move_to.0;
         if t.translation.distance(dest) > ARRIVAL_RADIUS {
@@ -853,19 +873,23 @@ fn handle_go_to_order_desk(
     mut commands: Commands,
     q_desk: Query<&Transform, With<OrderDesk>>,
     mut sets: ParamSet<(
-        Query<(Entity, &Transform, &GoToOrderDesk, &mut AtOrderDesk), (With<Customer>, Without<MoveTo>)>,
-        Query<(
-            Entity,
-            &Transform,
-            &GoToOrderDesk,
-            &mut AtOrderDesk,
-            &mut OrderTaken,
-        ), (With<Worker>, Without<MoveTo>)>,
+        Query<
+            (Entity, &Transform, &GoToOrderDesk, &mut AtOrderDesk),
+            (With<Customer>, Without<MoveTo>),
+        >,
+        Query<
+            (
+                Entity,
+                &Transform,
+                &GoToOrderDesk,
+                &mut AtOrderDesk,
+                &mut OrderTaken,
+            ),
+            (With<Worker>, Without<MoveTo>),
+        >,
     )>,
 ) {
-    let desk_t = q_desk
-        .single()
-        .expect("Exactly one OrderDesk expected");
+    let desk_t = q_desk.single().expect("Exactly one OrderDesk expected");
 
     {
         let mut q_cust = sets.p0();
@@ -904,14 +928,17 @@ fn handle_take_order(
 fn handle_go_to_lemonade_maker(
     mut commands: Commands,
     q_maker: Query<&Transform, With<LemonadeMaker>>,
-    mut q: Query<(
-        Entity,
-        &Transform,
-        &GoToLemonadeMaker,
-        &mut AtLemonadeMaker,
-        &mut AtOrderDesk,
-        &OrderTaken,
-    ), Without<MoveTo>>,
+    mut q: Query<
+        (
+            Entity,
+            &Transform,
+            &GoToLemonadeMaker,
+            &mut AtLemonadeMaker,
+            &mut AtOrderDesk,
+            &OrderTaken,
+        ),
+        Without<MoveTo>,
+    >,
 ) {
     let maker_t = q_maker
         .single()
@@ -932,11 +959,19 @@ fn handle_go_to_lemonade_maker(
 fn handle_go_to_chair(
     mut commands: Commands,
     q_chair: Query<&Transform, With<Chair>>,
-    mut q: Query<(Entity, &Transform, &GoToChair, &mut AtChair, &mut AtOrderDesk, &mut AtLemonadeMaker), Without<MoveTo>>,
+    mut q: Query<
+        (
+            Entity,
+            &Transform,
+            &GoToChair,
+            &mut AtChair,
+            &mut AtOrderDesk,
+            &mut AtLemonadeMaker,
+        ),
+        Without<MoveTo>,
+    >,
 ) {
-    let chair_t = q_chair
-        .single()
-        .expect("Exactly one Chair expected");
+    let chair_t = q_chair.single().expect("Exactly one Chair expected");
     for (e, t, _a, mut at_chair, mut at_desk, mut at_maker) in q.iter_mut() {
         if move_or_arrive(&mut commands, e, t, chair_t.translation) {
             at_chair.0 = true;
@@ -977,9 +1012,7 @@ fn handle_produce_lemonade(
     q_desk: Query<&OrderDesk>,
     mut q_orders: Query<&mut Order>,
 ) {
-    let desk = q_desk
-        .single()
-        .expect("Exactly one OrderDesk expected");
+    let desk = q_desk.single().expect("Exactly one OrderDesk expected");
     for (e, _a, mut carry, at_maker, taken, progress) in q.iter_mut() {
         if !at_maker.0 {
             continue;
@@ -1010,13 +1043,19 @@ fn handle_produce_lemonade(
     }
 }
 
-fn handle_serve_order(mut commands: Commands, mut q: Query<(Entity, &ServeOrder, &AtOrderDesk, &CarryingItem), With<Worker>>) {
+fn handle_serve_order(
+    mut commands: Commands,
+    mut q: Query<(Entity, &ServeOrder, &AtOrderDesk, &CarryingItem), With<Worker>>,
+) {
     for (e, _a, at_desk, carry) in q.iter_mut() {
         remove_if::<ServeOrder>(&mut commands, e, !at_desk.0 || carry.0 != Item::Lemonade);
     }
 }
 
-fn handle_pickup_order(mut commands: Commands, mut q: Query<(Entity, &PickupOrder, &AtOrderDesk), With<Customer>>) {
+fn handle_pickup_order(
+    mut commands: Commands,
+    mut q: Query<(Entity, &PickupOrder, &AtOrderDesk), With<Customer>>,
+) {
     for (e, _a, at_desk) in q.iter_mut() {
         remove_if::<PickupOrder>(&mut commands, e, !at_desk.0);
     }
@@ -1062,9 +1101,7 @@ fn call_worker_to_desk(
     q_place_cust: Query<&AtOrderDesk, (With<Customer>, With<PlaceOrder>)>,
     mut q_worker: Query<(&mut ShouldGoToOrderDesk, &OrderTaken), With<Worker>>,
 ) {
-    let desk = q_desk
-        .single()
-        .expect("Exactly one OrderDesk expected");
+    let desk = q_desk.single().expect("Exactly one OrderDesk expected");
     let customer_ordering_here = q_place_cust.iter().any(|a| a.0);
     for (mut should, taken) in q_worker.iter_mut() {
         if customer_ordering_here && desk.current_order.is_none() && !taken.0 {
@@ -1126,7 +1163,8 @@ fn draw_state_debug(
         let state = build_state_string(entity, &q_datums);
         for child in children.iter() {
             let text = q_child.get(child).unwrap();
-            *text_writer.text(text, 0) = format!("{name}\n{current_action}\nEntity: {entity}\n---\n{state}");
+            *text_writer.text(text, 0) =
+                format!("{name}\n{current_action}\nEntity: {entity}\n---\n{state}");
         }
     }
 }
@@ -1156,7 +1194,12 @@ fn draw_ui(
     q_chair: Query<&Transform, With<Chair>>,
 ) {
     gizmos
-        .grid_2d(Vec2::ZERO, UVec2::new(16, 9), Vec2::new(80., 80.), Srgba::new(0.1, 0.1, 0.1, 0.5))
+        .grid_2d(
+            Vec2::ZERO,
+            UVec2::new(16, 9),
+            Vec2::new(80., 80.),
+            Srgba::new(0.1, 0.1, 0.1, 0.5),
+        )
         .outer_edges();
 
     for t in q_customer.iter() {
@@ -1172,7 +1215,11 @@ fn draw_ui(
         gizmos.rect_2d(t.translation.xy(), Vec2::new(40.0, 40.0), BLUE_VIOLET);
     }
     for t in q_chair.iter() {
-        gizmos.rect_2d(t.translation.xy(), Vec2::new(20.0, 20.0), Srgba::new(0.4, 0.2, 0.1, 1.0));
+        gizmos.rect_2d(
+            t.translation.xy(),
+            Vec2::new(20.0, 20.0),
+            Srgba::new(0.4, 0.2, 0.1, 1.0),
+        );
     }
 }
 
@@ -1225,9 +1272,7 @@ fn check_invariants(
         if has.0 != pending {
             error!(
                 "Invariant: HasPendingOrder mismatch on worker: has={}, expected={} (has_order={})",
-                has.0,
-                pending,
-                pending
+                has.0, pending, pending
             );
         }
     }
@@ -1262,14 +1307,10 @@ fn check_invariants(
             .map(|(_, a)| a.iter().count())
             .unwrap_or(0);
         if count > 1 {
-            error!(
-                "Invariant: Multiple actions ({count}) active on planner entity {entity:?}"
-            );
+            error!("Invariant: Multiple actions ({count}) active on planner entity {entity:?}");
         }
         if q_progress.get(entity).is_ok() && count == 0 {
-            error!(
-                "Invariant: ActionProgress present but no active action on entity {entity:?}"
-            );
+            error!("Invariant: ActionProgress present but no active action on entity {entity:?}");
         }
     }
 
@@ -1279,18 +1320,14 @@ fn check_invariants(
             let target = desk_t.translation + DESK_CUSTOMER_OFFSET;
             let near = t.translation.distance(target) <= ARRIVAL_RADIUS + 0.001;
             if at.0 && !near {
-                error!(
-                    "Invariant: Customer AtOrderDesk=true but position not near desk offset"
-                );
+                error!("Invariant: Customer AtOrderDesk=true but position not near desk offset");
             }
         }
         for (t, at) in q_work_t.iter() {
             let target = desk_pos_for_worker(desk_t);
             let near = t.translation.distance(target) <= ARRIVAL_RADIUS + 0.001;
             if at.0 && !near {
-                error!(
-                    "Invariant: Worker AtOrderDesk=true but position not near desk offset"
-                );
+                error!("Invariant: Worker AtOrderDesk=true but position not near desk offset");
             }
         }
     }
@@ -1300,10 +1337,29 @@ fn handle_order_session(
     mut commands: Commands,
     time: Res<Time>,
     mut q_desk: Query<(&mut OrderDesk, &mut OrderSession)>,
-    mut q_cust: Query<(Entity, &mut PlacedOrder, &mut OrderReady, &mut Customer, &AtOrderDesk), With<PlaceOrder>>,
-    mut q_work: Query<(Entity, &mut OrderTaken, &mut ShouldGoToOrderDesk, &AtOrderDesk), With<TakeOrder>>,
+    mut q_cust: Query<
+        (
+            Entity,
+            &mut PlacedOrder,
+            &mut OrderReady,
+            &mut Customer,
+            &AtOrderDesk,
+        ),
+        With<PlaceOrder>,
+    >,
+    mut q_work: Query<
+        (
+            Entity,
+            &mut OrderTaken,
+            &mut ShouldGoToOrderDesk,
+            &AtOrderDesk,
+        ),
+        With<TakeOrder>,
+    >,
 ) {
-    let Ok((mut desk, mut session)) = q_desk.single_mut() else { return; };
+    let Ok((mut desk, mut session)) = q_desk.single_mut() else {
+        return;
+    };
 
     let had_timer = session.timer.is_some();
     let cust_present = session
@@ -1335,7 +1391,12 @@ fn handle_order_session(
         None
     };
 
-    let finished = session_step(&time, &mut session.timer, cust_present && work_present, start_secs);
+    let finished = session_step(
+        &time,
+        &mut session.timer,
+        cust_present && work_present,
+        start_secs,
+    );
 
     if had_timer && !cust_present || had_timer && !work_present {
         session.customer = None;
@@ -1345,7 +1406,9 @@ fn handle_order_session(
     if finished {
         if let (Some(ce), Some(we)) = (session.customer.take(), session.worker.take()) {
             if let Ok((_, mut placed, mut ready, mut cust, _)) = q_cust.get_mut(ce) {
-                let order = Order { items_to_produce: VecDeque::from([Item::Lemonade]) };
+                let order = Order {
+                    items_to_produce: VecDeque::from([Item::Lemonade]),
+                };
                 let e_order = commands.spawn((Name::new("Order"), order)).id();
                 desk.current_order = Some(e_order);
                 placed.0 = true;
@@ -1401,7 +1464,9 @@ fn handle_serve_session(
     mut q_orders: Query<(Entity, &mut Order)>,
     mut money: ResMut<Money>,
 ) {
-    let Ok((mut desk, mut session)) = q_desk.single_mut() else { return; };
+    let Ok((mut desk, mut session)) = q_desk.single_mut() else {
+        return;
+    };
 
     let had_timer = session.timer.is_some();
     let cust_present = {
@@ -1424,16 +1489,24 @@ fn handle_serve_session(
     let start_secs = if session.timer.is_none() && desk.current_order.is_some() {
         let work = {
             let mut q_work = sets.p0();
-            q_work
-                .iter_mut()
-                .find_map(|(e, wcarry, at, _, _)| if at.0 && wcarry.0 == Item::Lemonade { Some(e) } else { None })
+            q_work.iter_mut().find_map(|(e, wcarry, at, _, _)| {
+                if at.0 && wcarry.0 == Item::Lemonade {
+                    Some(e)
+                } else {
+                    None
+                }
+            })
         };
         if let Some(we) = work {
             let cust_pickup = {
                 let mut q_cust = sets.p1();
-                q_cust
-                    .iter_mut()
-                    .find_map(|(e, ccarry, _, _, at)| if at.0 && ccarry.0 == Item::Nothing { Some(e) } else { None })
+                q_cust.iter_mut().find_map(|(e, ccarry, _, _, at)| {
+                    if at.0 && ccarry.0 == Item::Nothing {
+                        Some(e)
+                    } else {
+                        None
+                    }
+                })
             };
             let ce = if let Some(ce) = cust_pickup {
                 Some(ce)
@@ -1464,7 +1537,12 @@ fn handle_serve_session(
         None
     };
 
-    let finished = session_step(&time, &mut session.timer, cust_present && work_present, start_secs);
+    let finished = session_step(
+        &time,
+        &mut session.timer,
+        cust_present && work_present,
+        start_secs,
+    );
 
     if had_timer && (!cust_present || !work_present) {
         session.customer = None;

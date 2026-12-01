@@ -12,19 +12,19 @@ use rand::Rng;
 use std::{collections::HashMap, time::Duration};
 
 /// This is our marker components, so we can keep track of the various in-game entities
-#[derive(Component)]
+#[derive(Component, Default, Clone)]
 struct Cell {
     speed: f32,
     age: usize,
 }
 
-#[derive(Component)]
+#[derive(Component, Default, Clone)]
 struct DeadCell;
 
-#[derive(Component)]
+#[derive(Component, Default, Clone)]
 struct Food;
 
-#[derive(Component)]
+#[derive(Component, FromTemplate, Clone)]
 struct MoveTo(Vec3, Entity);
 
 //
@@ -47,17 +47,17 @@ struct GoToFoodAction;
 // All of our State fields
 //
 
-#[derive(Component, Clone, DatumComponent)]
+#[derive(Component, Clone, Default, DatumComponent)]
 struct Hunger(f64);
 
-#[derive(Component, Clone, DatumComponent)]
+#[derive(Component, Clone, Default, DatumComponent)]
 struct AtFood(bool);
 
-#[derive(Component, Clone, DatumComponent)]
+#[derive(Component, Clone, Default, DatumComponent)]
 struct IsReplicating(bool);
 
 // UI elements
-#[derive(Component)]
+#[derive(Component, Default, Clone)]
 struct StateDebugText;
 
 fn spawn_cell(commands: &mut Commands, position: Vec3, speed: f32) {
@@ -84,42 +84,28 @@ fn spawn_cell(commands: &mut Commands, position: Vec3, speed: f32) {
     let mut rng = rand::rng();
     let starting_hunger = rng.random_range(20.0..45.0);
 
-    let (planner, components) = create_planner!({
-        actions: [
-            (EatAction, eat_action),
-            (GoToFoodAction, go_to_food_action),
-            (ReplicateAction, replicate_action)
-        ],
-        state: [Hunger(starting_hunger), AtFood(false), IsReplicating(false)],
-        goals: [goal],
-    });
-
-    let text_style = TextFont {
-        font_size: 12.0.into(),
-        ..default()
-    };
-
-    commands
-        .spawn((
-            Name::new("Cell"),
-            Cell { speed, age: 0 },
-            planner,
-            components,
-            Transform::from_translation(position),
-            GlobalTransform::from_translation(position),
-            InheritedVisibility::default(),
-        ))
-        .with_children(|subcommands| {
-            subcommands.spawn((
-                Transform::from_translation(Vec3::new(10.0, -10.0, 10.0)),
-                Text2d("".into()),
-                text_style,
-                bevy::sprite::Anchor::TOP_LEFT,
-                StateDebugText,
-            ));
-        })
-        // start an initial plan
-        .trigger(UpdatePlan::from);
+    commands.spawn_scene(bsn! {
+        Name::new("Cell")
+        Cell { speed, age: 0 }
+        Planner::new({vec![goal]})
+        ActionRef<EatAction>(eat_action)
+        ActionRef<GoToFoodAction>(go_to_food_action)
+        ActionRef<ReplicateAction>(replicate_action)
+        Hunger(starting_hunger)
+        AtFood(false)
+        IsReplicating(false)
+        Transform::from_translation(position)
+        InheritedVisibility::default()
+        Children [
+            Transform::from_translation(Vec3::new(10.0, -10.0, 10.0))
+            Text2d("")
+            TextFont {
+                font_size: FontSize::Px(12.0)
+            }
+            bevy::sprite::Anchor::TOP_LEFT
+            StateDebugText
+        ]
+    }).trigger(UpdatePlan::from);
 }
 
 fn startup(mut commands: Commands, window: Single<&Window>) {
@@ -138,11 +124,11 @@ fn startup(mut commands: Commands, window: Single<&Window>) {
     for _i in 0..30 {
         let y = rng.random_range(-window_height..window_height);
         let x = rng.random_range(-window_width..window_width);
-        commands.spawn((
-            Name::new("Food"),
-            Food,
-            Transform::from_translation(Vec3::new(x, y, 0.0)),
-        ));
+        commands.spawn_scene(bsn! {
+            Name::new("Food")
+            Food
+            Transform::from_translation(Vec3::new(x, y, 0.0))
+        });
     }
     // Misc stuff we want somewhere
     commands.spawn(Camera2d);
@@ -160,11 +146,11 @@ fn spawn_random_food(
         let mut rng = rand::rng();
         let y = rng.random_range(-window_height..window_height);
         let x = rng.random_range(-window_width..window_width);
-        commands.spawn((
-            Name::new("Food"),
-            Food,
-            Transform::from_translation(Vec3::new(x, y, 0.0)),
-        ));
+        commands.spawn_scene(bsn! {
+            Name::new("Food")
+            Food
+            Transform::from_translation(Vec3::new(x, y, 0.0))
+        });
     }
 }
 
@@ -351,11 +337,10 @@ fn over_time_needs_change(
         if hunger.0 > 100.0 {
             commands.entity(entity).despawn();
             let translation = transform.translation;
-            commands.spawn((
-                DeadCell,
-                Transform::from_translation(translation),
-                GlobalTransform::from_translation(translation),
-            ));
+            commands.spawn_scene(bsn! {
+                DeadCell
+                Transform::from_translation(translation)
+            });
             info!("Removed starving Cell");
         }
     }
@@ -449,6 +434,9 @@ fn increment_age(mut query: Query<&mut Cell>) {
 fn main() {
     let mut app = App::new();
 
+    register_components!(app, [Hunger, AtFood, IsReplicating]);
+    register_actions!(app, [EatAction, GoToFoodAction, ReplicateAction]);
+
     app.add_plugins(DefaultPlugins.set(WindowPlugin {
         primary_window: Some(Window {
             canvas: Some("#example-canvas".into()),
@@ -479,9 +467,6 @@ fn main() {
             print_current_local_state.run_if(on_timer(Duration::from_millis(50))),
         ),
     );
-
-    register_components!(app, [Hunger, AtFood]);
-    register_actions!(app, [EatAction, GoToFoodAction, ReplicateAction]);
 
     app.run();
 }
