@@ -6,16 +6,15 @@ pub use bevy_trait_query::RegisterExt;
 pub use dogoap::prelude::{Action, Compare, Datum, Goal, LocalState, Mutator};
 
 pub use crate::{
-    create_planner,
     planner::IsPlanning,
-    planner::{Planner, UpdatePlan},
+    planner::{Planner, UpdatePlan, ActionRef},
     register_actions, register_components,
 };
 
 pub use crate::plugin::DogoapPlugin;
 
 pub use crate::traits::{
-    ActionComponent, DatumComponent, EnumDatum, InserterComponent, MutatorTrait, Precondition,
+    ActionComponent, DatumComponent, EnumDatum, InserterComponent, MutatorTrait, Precondition, ActionRef as ActionRefTrait,
 };
 
 pub use dogoap_macros::{ActionComponent, DatumComponent, EnumComponent, EnumDatum};

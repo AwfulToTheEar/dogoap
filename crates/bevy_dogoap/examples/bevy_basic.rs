@@ -9,16 +9,18 @@
 //!
 //! Final state should be that `is_hungry` is false, and `is_tired` is false
 
+use bevy::scene::ScenePlugin;
 use bevy::{log::LogPlugin, prelude::*};
-
+use bevy_app::ScheduleRunnerPlugin;
+use bevy_log::Level;
 // bevy_dogoap exposes a `prelude` that contains everything you might need
 use bevy_dogoap::prelude::*;
 
 // This is a DatumComponent that can hold one value
-#[derive(Component, Clone, DatumComponent)]
+#[derive(Component, Clone, Default, DatumComponent)]
 struct IsHungry(bool);
 
-#[derive(Component, Clone, DatumComponent)]
+#[derive(Component, Clone, Default, DatumComponent)]
 struct IsTired(bool);
 
 // This is our ActionComponent that gets added whenever the planner thinks
@@ -47,19 +49,18 @@ fn startup(mut commands: Commands) {
     // - registers our actions
     // - initializes the state
     // - registers our goal(s)
-    let (planner, components) = create_planner!({
-        actions: [
-            (EatAction, eat_action),
-            (SleepAction, sleep_action)
-        ],
-        state: [IsHungry(true), IsTired(true)],
-        goals: [goal],
-    });
+    let npc = commands
+        .spawn_scene(bsn! {
+            Name::new("NPC")
+            Planner::new({vec![goal]})
+            ActionRef::<EatAction>::new(eat_action)
+            ActionRef::<SleepAction>::new(sleep_action)
+            IsHungry(true)
+            IsTired(true)
+        })
+        .id();
 
-    // To spawn the planner, we first create a new entity
-    // You can also use an existing entity if you have one at hand
-    // This will usually be whatever Entity you use for your NPC
-    commands.spawn((Name::new("NPC"), planner, components));
+    commands.entity(npc).trigger(UpdatePlan::from);
 }
 
 // These two systems are regular Bevy systems. Looks for Entities that have
@@ -88,9 +89,23 @@ fn handle_sleep_action(
     }
 }
 
+fn print_result(mut app_exit: MessageWriter<AppExit>, s_planner: Single<&Planner>) {
+    if s_planner.current_plan.is_some() {
+        return;
+    }
+
+    info!("Final state in our planner:");
+    info!("{:#?}", s_planner.state);
+    app_exit.write(AppExit::Success);
+}
+
 fn main() {
     let mut app = App::new();
-    app.add_plugins(MinimalPlugins);
+    // We need to register our components as DatumComponent, otherwise planner won't be able to find them
+    register_components!(app, [IsHungry, IsTired]);
+    register_actions!(app, [EatAction, SleepAction]);
+
+    app.add_plugins((MinimalPlugins, AssetPlugin::default(), ScenePlugin));
 
     // Make sure to include the DogoapPlugin which manages the planner for us
     app.add_plugins(DogoapPlugin::default());
@@ -98,27 +113,14 @@ fn main() {
     // We configure the logplugin to output debug info for both dogoap and bevy_dogoap
     app.add_plugins(LogPlugin {
         filter: "dogoap=debug,bevy_dogoap=debug".to_string(),
+        level: Level::DEBUG,
         ..default()
     });
 
-    // We need to register our components as DatumComponent, otherwise planner won't be able to find them
-    register_components!(app, [IsHungry, IsTired]);
-    register_actions!(app, [EatAction, SleepAction]);
-
     app.add_systems(Startup, startup);
-    app.add_systems(FixedUpdate, (handle_eat_action, handle_sleep_action));
-    app.finish();
-
-    // Run a bunch of frames to advance
-    for _i in 0..30 {
-        app.update();
-    }
-
-    // Lets inspect the final state of our (one) Planner we have in the World
-    let mut query = app.world_mut().query::<&Planner>();
-    let planner = query.single(app.world()).unwrap();
-
-    // This should confirm that is_hungry and is_tired have been set to `false`
-    info!("Final state in our planner:");
-    info!("{:#?}", planner.state);
+    app.add_systems(
+        FixedUpdate,
+        (handle_eat_action, handle_sleep_action, print_result),
+    );
+    app.run();
 }

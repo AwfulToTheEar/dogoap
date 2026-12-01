@@ -1,3 +1,4 @@
 target/
 web-src/wasm/
 web-src/sources/
+.idea/

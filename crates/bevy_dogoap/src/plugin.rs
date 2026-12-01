@@ -3,7 +3,7 @@
 use bevy_ecs::intern::Interned;
 use bevy_ecs::schedule::ScheduleLabel;
 
-use crate::planner;
+use crate::{planner};
 use crate::prelude::*;
 
 /// Setups the [`Planner`] systems in [`DogoapSystems`] to run a specified schedule.
@@ -42,6 +42,7 @@ impl Plugin for DogoapPlugin {
                 .in_set(DogoapSystems::RunPlanner),
         )
         .add_observer(planner::create_planner_tasks)
+        .add_observer(planner::init_planner_local_state)
         .configure_sets(self.schedule, DogoapSystems::RunPlanner);
     }
 }

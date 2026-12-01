@@ -4,20 +4,15 @@ use crate::prelude::*;
 use bevy_ecs::entity_disabling::Disabled;
 use bevy_platform::collections::HashMap;
 use core::fmt;
-
+use std::marker::PhantomData;
 #[cfg(feature = "compute-pool")]
 use {bevy_tasks::AsyncComputeTaskPool, crossbeam_channel::Receiver};
 
 use dogoap::prelude::*;
 
-// TODO can we replace this with ActionComponent perhaps? Should be able to
-type ActionsMap = HashMap<String, (Action, Box<dyn InserterComponent>)>;
-
-type DatumComponents = Vec<Box<dyn DatumComponent>>;
-
 /// Our main struct for handling the planning within Bevy, keeping track of added
 /// [`Action`]s, [`DatumComponent`]s, and some options for controlling the execution
-#[derive(Component, Reflect)]
+#[derive(Component, Clone, Default, Reflect)]
 #[reflect(Component)]
 pub struct Planner {
     /// Our current state used for planning, updated by [`update_planner_local_state`] which reads
@@ -29,20 +24,52 @@ pub struct Planner {
     pub current_action: Option<Action>,
     /// The currently executed plan
     pub current_plan: Option<Plan>,
-
-    // TODO figure out how to get reflect to work, if possible
-    #[reflect(ignore)]
-    actions_map: ActionsMap,
-    /// Internal prepared vector of just [`Action`]
-    actions_for_dogoap: Vec<Action>,
 }
+
+#[derive(Component, Clone, Default, Reflect)]
+#[reflect(Component, Default)]
+pub struct ActionRef<T: Default>(pub Action, PhantomData<T>);
+
+impl<T: Default> ActionRef<T> {
+    pub fn new(action: Action) -> Self {
+        Self(action, PhantomData)
+    }
+}
+
+impl<T: Component + Default> ActionRefTrait for ActionRef<T> {
+    fn action(&self) -> &Action {
+        &self.0
+    }
+}
+
+impl<T: Component + Default> InserterComponent for ActionRef<T> {
+    fn try_insert(&self, commands: &mut Commands, entity_to_insert_to: Entity) {
+        commands.entity(entity_to_insert_to).try_insert(T::default());
+    }
+
+    fn try_remove(&self, commands: &mut Commands, entity_to_remove_from: Entity) {
+        commands.entity(entity_to_remove_from).try_remove::<T>();
+    }
+}
+
+/// Links a [`Planner`] to a parent for parallel execution
+#[derive(Component, Clone, FromTemplate, Reflect)]
+#[reflect(Component)]
+#[relationship(relationship_target=Planners)]
+pub struct PlannerOf(pub Entity);
+
+/// A collection of [`Planner`]s, used for parallel execution
+#[derive(Component, Clone, FromTemplate, Reflect)]
+#[reflect(Component)]
+#[relationship_target(relationship=PlannerOf)]
+pub struct Planners(Vec<Entity>);
 
 impl fmt::Debug for Planner {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(
             f,
-            "State: {:#?}\nGoals: {:#?}\nActions: {:#?}\nPossible Goals:{:#?}\n",
-            self.state, self.goals, self.actions_for_dogoap, self.goals
+            "State: {:#?}\nGoals: {:#?}\nPossible Goals:{:#?}\n",
+            self.state, self.goals, self.goals
         )
     }
 }
@@ -66,28 +93,12 @@ pub struct IsPlanning;
 
 impl Planner {
     /// Creates a new [`Planner`] from the given components, goals, and actions map.
-    pub fn new(components: DatumComponents, goals: Vec<Goal>, actions_map: ActionsMap) -> Self {
-        let mut actions_for_dogoap: Vec<Action> = vec![];
-
-        for (action, _component) in actions_map.values() {
-            actions_for_dogoap.push(action.clone());
-        }
-
-        let mut state = LocalState::new();
-
-        for component in components.iter() {
-            state
-                .data
-                .insert(component.field_key(), component.field_value());
-        }
-
+    pub fn new(goals: Vec<Goal>) -> Self {
         Self {
-            state,
+            state: LocalState::new(),
             goals,
-            actions_map,
             current_action: None,
             current_plan: None,
-            actions_for_dogoap,
         }
     }
 }
@@ -95,9 +106,14 @@ impl Planner {
 /// This system "syncs" our [`DatumComponent`]s with the `LocalState` in the [`Planner`]
 pub(crate) fn update_planner_local_state(
     local_field_components: Query<&dyn DatumComponent>,
-    mut q_planner: Query<(Entity, &mut Planner)>,
+    mut q_planner: Query<(Entity, &mut Planner, Option<&PlannerOf>)>,
 ) -> Result {
-    for (entity, mut planner) in q_planner.iter_mut() {
+    for (entity, mut planner, planner_of) in q_planner.iter_mut() {
+        let mut entity = entity;
+        if let Some(planner_of) = planner_of {
+            entity = planner_of.0;
+        }
+
         let components = local_field_components.get(entity).map_err(|_| "Didn't find any DatumComponents, make sure you called register_components with all Components you want to use with the planner")?;
         for component in components {
             planner
@@ -106,6 +122,28 @@ pub(crate) fn update_planner_local_state(
                 .insert(component.field_key(), component.field_value());
         }
     }
+    Ok(())
+}
+
+pub(crate) fn init_planner_local_state(
+    planner: On<Add<Planner>>,
+    local_field_components: Query<&dyn DatumComponent>,
+    mut q_planner: Query<(Entity, &mut Planner, Option<&PlannerOf>)>,
+) -> Result {
+    let (entity, mut planner, planner_of) = q_planner.get_mut(planner.entity)?;
+    let mut entity = entity;
+    if let Some(planner_of) = planner_of {
+        entity = planner_of.0;
+    }
+
+    let components = local_field_components.get(entity).map_err(|_| "Didn't find any DatumComponents, make sure you called register_components with all Components you want to use with the planner")?;
+    for component in components {
+        planner
+            .state
+            .data
+            .insert(component.field_key(), component.field_value());
+    }
+
     Ok(())
 }
 
@@ -146,9 +184,10 @@ impl From<Entity> for UpdatePlan {
 pub(crate) fn create_planner_tasks(
     plan: On<UpdatePlan>,
     mut commands: Commands,
-    planner: Query<&Planner, Without<PlanReceiver>>,
+    planner: Query<(&Planner, &dyn ActionRefTrait), Without<PlanReceiver>>,
     names: Query<NameOrEntity, Allow<Disabled>>,
 ) {
+    debug!("Creating a new plan for entity {:?}...", plan.planner);
     let entity = plan.planner;
     let name = names
         .get(entity)
@@ -160,7 +199,7 @@ pub(crate) fn create_planner_tasks(
             }
         })
         .unwrap_or_else(|_| format!("{entity:?}"));
-    let Ok(planner) = planner.get(entity) else {
+    let Ok((planner, action_refs)) = planner.get(entity) else {
         debug!(
             "Started planner on an entity {name} that either is not a planner, is already computing a plan, or has been filtered out by a default filter. Ignoring."
         );
@@ -168,12 +207,12 @@ pub(crate) fn create_planner_tasks(
     };
 
     let state = planner.state.clone();
-    let actions = planner.actions_for_dogoap.clone();
+    let actions = action_refs.iter().map(|action_ref| action_ref.action().clone()).collect::<Vec<_>>();
     let goals = plan.goals.clone().unwrap_or_else(|| planner.goals.clone());
     let find_plan = move || {
         goals.into_iter().find_map(|goal| {
             // This is the expensive part.
-            let (nodes, cost) = make_plan(&state, &actions[..], &goal)?;
+            let (nodes, cost) = make_plan(&state, actions.as_slice(), &goal)?;
             if nodes.is_empty() {
                 // This goal has realy been achieved
                 None
@@ -266,11 +305,11 @@ pub(crate) fn handle_planner_tasks(
 }
 
 pub(crate) fn execute_plan(
-    mut planners: Query<(Entity, &mut Planner)>,
+    mut planners: Query<(Entity, &mut Planner, &dyn ActionRefTrait)>,
     planners_with_actions: Query<&dyn ActionComponent>,
     mut commands: Commands,
 ) {
-    for (entity, mut planner) in planners.iter_mut() {
+    for (entity, mut planner, action_refs) in planners.iter_mut() {
         if planners_with_actions.contains(entity) {
             // Already executing an action
             continue;
@@ -282,26 +321,29 @@ pub(crate) fn execute_plan(
         };
         match plan.effects.pop() {
             Some(action_name) => {
-                let (found_action, action_component) =
-                planner.actions_map.get(&action_name.action).unwrap_or_else(|| {
+                let (found_action, action_ref) =
+                action_refs.iter().find_map(|action_ref| {
+                    let action = action_ref.action().clone();
+                    (action.key == action_name.action).then(|| (action, action_ref))
+                }).unwrap_or_else(|| {
                     panic!(
                         "Didn't find action {action_name:?} registered in the Planner::actions_map"
                     )
                 });
 
                 if planner.current_action.is_some()
-                    && Some(found_action) != planner.current_action.as_ref()
+                    && Some(&found_action) != planner.current_action.as_ref()
                 {
                     // We used to work towards a different action, so lets remove that one first.
                     // action_component.remove(&mut commands, entity);
                     // WARN remove all possible actions in order to avoid race conditions for now
-                    for (_, (_, component)) in planner.actions_map.iter() {
-                        component.try_remove(&mut commands, entity);
+                    for action_ref in action_refs.iter() {
+                        action_ref.try_remove(&mut commands, entity);
                     }
                 }
 
-                action_component.try_insert(&mut commands, entity);
-                planner.current_action = Some(found_action.clone());
+                action_ref.try_insert(&mut commands, entity);
+                planner.current_action = Some(found_action);
             }
             None => {
                 debug!("Current plan is finished");

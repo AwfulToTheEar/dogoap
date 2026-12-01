@@ -10,10 +10,10 @@ struct EatAction;
 #[derive(Component, Clone, Reflect, Default, ActionComponent)]
 struct SleepAction;
 
-#[derive(Component, Clone, DatumComponent)]
+#[derive(Component, Clone, Default, DatumComponent)]
 struct IsHungry(bool);
 
-#[derive(Component, Clone, DatumComponent)]
+#[derive(Component, Clone, Default, DatumComponent)]
 struct IsTired(bool);
 
 fn startup(mut commands: Commands) {
@@ -28,18 +28,14 @@ fn startup(mut commands: Commands) {
     // Here we define our SleepAction
     let sleep_action = SleepAction::action().with_mutator(IsTired::set(false));
 
-    // But we have a handy macro that kind of makes it a lot easier for us!
-    let (planner, components) = create_planner!({
-        actions: [
-            (EatAction, eat_action),
-            (SleepAction, sleep_action),
-        ],
-        state: [IsHungry(true), IsTired(true)],
-        goals: [goal],
-    });
-
     commands
-        .spawn((planner, components))
+        .spawn_scene(bsn! {
+            Planner::new({vec![goal]})
+            ActionRef<EatAction>::new(eat_action)
+            ActionRef<SleepAction>::new(sleep_action)
+            IsHungry(true)
+            IsTired(true)
+        })
         .trigger(UpdatePlan::from);
 }
 
@@ -75,7 +71,7 @@ fn handle_sleep_action(
 
 mod test {
     use std::time::Duration;
-
+    use bevy::scene::ScenePlugin;
     use bevy::time::TimeUpdateStrategy;
     use bevy_log::LogPlugin;
 
@@ -114,9 +110,14 @@ mod test {
         #[derive(Resource)]
         struct PlannerDone;
 
+        register_components!(app, [IsHungry, IsTired]);
+        register_actions!(app, [EatAction, SleepAction]);
+
         app.add_plugins((
             MinimalPlugins,
             LogPlugin::default(),
+            AssetPlugin::default(),
+            ScenePlugin,
             DogoapPlugin::default(),
         ))
         .insert_resource(TimeUpdateStrategy::ManualDuration(
@@ -131,9 +132,6 @@ mod test {
         .add_observer(|_: On<Remove<IsPlanning>>, mut commands: Commands| {
             commands.insert_resource(PlannerDone);
         });
-
-        register_components!(app, [IsHungry, IsTired]);
-        register_actions!(app, [EatAction, SleepAction]);
 
         app.finish();
 

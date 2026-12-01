@@ -5,6 +5,12 @@ use std::fmt;
 use crate::prelude::*;
 use dogoap::prelude::*;
 
+#[bevy_trait_query::queryable]
+#[reflect_trait]
+pub trait ActionRef: Send + Sync + InserterComponent {
+    fn action(&self) -> &Action;
+}
+
 /// A [`Component`] that can insert/remove itself to/from an Entity
 /// Used for adding/removing current [`Action`] our planner tells us to perform
 #[reflect_trait]
@@ -18,7 +24,7 @@ pub trait InserterComponent: Send + Sync + 'static {
 
 impl<T> InserterComponent for T
 where
-    T: Component + Clone + Send + Sync + 'static,
+    T: ActionComponent + Component + Clone + Send + Sync + 'static,
 {
     fn try_insert(&self, commands: &mut Commands, entity_to_insert_to: Entity) {
         commands
