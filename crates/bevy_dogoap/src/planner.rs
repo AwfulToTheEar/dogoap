@@ -44,7 +44,9 @@ impl<T: Component + Default> ActionRefTrait for ActionRef<T> {
 
 impl<T: Component + Default> InserterComponent for ActionRef<T> {
     fn try_insert(&self, commands: &mut Commands, entity_to_insert_to: Entity) {
-        commands.entity(entity_to_insert_to).try_insert(T::default());
+        commands
+            .entity(entity_to_insert_to)
+            .try_insert(T::default());
     }
 
     fn try_remove(&self, commands: &mut Commands, entity_to_remove_from: Entity) {
@@ -185,68 +187,79 @@ impl From<Entity> for UpdatePlan {
 pub(crate) fn create_planner_tasks(
     plan: On<UpdatePlan>,
     mut commands: Commands,
+    parent: Query<&Planners>,
     planner: Query<(&Planner, &dyn ActionRefTrait), Without<PlanReceiver>>,
     names: Query<NameOrEntity, Allow<Disabled>>,
 ) {
-    debug!("Creating a new plan for entity {:?}...", plan.planner);
-    let entity = plan.planner;
-    let name = names
-        .get(entity)
-        .map(|n| {
-            if n.name.is_some() {
-                format!("{entity:?}: {n}")
-            } else {
-                format!("{entity:?}")
-            }
-        })
-        .unwrap_or_else(|_| format!("{entity:?}"));
-    let Ok((planner, action_refs)) = planner.get(entity) else {
-        debug!(
-            "Started planner on an entity {name} that either is not a planner, is already computing a plan, or has been filtered out by a default filter. Ignoring."
-        );
-        return;
-    };
+    let mut entities = vec![plan.planner];
 
-    let state = planner.state.clone();
-    let actions = action_refs.iter().map(|action_ref| action_ref.action().clone()).collect::<Vec<_>>();
-    let goals = plan.goals.clone().unwrap_or_else(|| planner.goals.clone());
-    let find_plan = move || {
-        goals.into_iter().find_map(|goal| {
-            // This is the expensive part.
-            let (nodes, cost) = make_plan(&state, actions.as_slice(), &goal)?;
-            if nodes.is_empty() {
-                // This goal has really been achieved
-                None
-            } else {
-                let mut effects: Vec<_> = get_effects_from_plan(nodes).collect();
-                // Ensure the current effect is last, so we can simply `.pop()` it
-                effects.reverse();
-                Some(Plan {
-                    effects,
-                    cost,
-                    goal,
-                })
-            }
-        })
-    };
+    if let Ok(planners) = parent.get(plan.planner) {
+        entities = planners.0.clone();
+    }
 
-    #[cfg(feature = "compute-pool")]
-    let receiver = {
-        let (send, receiver) = crossbeam_channel::bounded(1);
-        let future = async move {
-            let plan = find_plan();
-            send.send(plan).expect("Failed to send plan");
+    for entity in entities {
+        debug!("Creating a new plan for entity {:?}...", plan.planner);
+        let name = names
+            .get(entity)
+            .map(|n| {
+                if n.name.is_some() {
+                    format!("{entity:?}: {n}")
+                } else {
+                    format!("{entity:?}")
+                }
+            })
+            .unwrap_or_else(|_| format!("{entity:?}"));
+        let Ok((planner, action_refs)) = planner.get(entity) else {
+            debug!(
+                "Started planner on an entity {name} that either is not a planner, is already computing a plan, or has been filtered out by a default filter. Ignoring."
+            );
+            return;
         };
-        let thread_pool = AsyncComputeTaskPool::get();
-        thread_pool.spawn(future).detach();
-        receiver
-    };
-    #[cfg(not(feature = "compute-pool"))]
-    let receiver = Receiver(find_plan());
 
-    commands
-        .entity(entity)
-        .insert((IsPlanning, PlanReceiver(receiver)));
+        let state = planner.state.clone();
+        let actions = action_refs
+            .iter()
+            .map(|action_ref| action_ref.action().clone())
+            .collect::<Vec<_>>();
+        let goals = plan.goals.clone().unwrap_or_else(|| planner.goals.clone());
+        let find_plan = move || {
+            goals.into_iter().find_map(|goal| {
+                // This is the expensive part.
+                let (nodes, cost) = make_plan(&state, actions.as_slice(), &goal)?;
+                if nodes.is_empty() {
+                    // This goal has really been achieved
+                    None
+                } else {
+                    let mut effects: Vec<_> = get_effects_from_plan(nodes).collect();
+                    // Ensure the current effect is last, so we can simply `.pop()` it
+                    effects.reverse();
+                    Some(Plan {
+                        effects,
+                        cost,
+                        goal,
+                    })
+                }
+            })
+        };
+
+        #[cfg(feature = "compute-pool")]
+        let receiver = {
+            let (send, receiver) = crossbeam_channel::bounded(1);
+            let future = async move {
+                let plan = find_plan();
+                send.send(plan).expect("Failed to send plan");
+            };
+            let thread_pool = AsyncComputeTaskPool::get();
+            thread_pool.spawn(future).detach();
+            receiver
+        };
+        #[cfg(not(feature = "compute-pool"))]
+        let receiver = Receiver(find_plan());
+
+        commands
+            .entity(entity)
+            .insert((IsPlanning, PlanReceiver(receiver)));
+    }
 }
 
 /// This system is responsible for polling active [`ComputePlan`]s and switch the `current_action` if it changed
