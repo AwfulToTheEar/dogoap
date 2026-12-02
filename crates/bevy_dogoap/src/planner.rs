@@ -116,7 +116,13 @@ pub(crate) fn update_planner_local_state(
             entity = planner_of.0;
         }
 
-        let components = local_field_components.get(entity).map_err(|_| "Didn't find any DatumComponents, make sure you called register_components with all Components you want to use with the planner")?;
+        let Ok(components) = local_field_components.get(entity) else {
+            warn!(
+                "Didn't find any DatumComponents on Planner({:?}), make sure you called register_components with all Components you want to use with the planner",
+                entity
+            );
+            continue;
+        };
         for component in components {
             planner
                 .state
