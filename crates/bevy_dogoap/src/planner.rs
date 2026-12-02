@@ -133,6 +133,7 @@ pub(crate) fn init_planner_local_state(
     let (entity, mut planner, planner_of) = q_planner.get_mut(planner.entity)?;
     let mut entity = entity;
     if let Some(planner_of) = planner_of {
+        info!("Initializing local state from {:?}", planner_of.0);
         entity = planner_of.0;
     }
 
@@ -214,7 +215,7 @@ pub(crate) fn create_planner_tasks(
             // This is the expensive part.
             let (nodes, cost) = make_plan(&state, actions.as_slice(), &goal)?;
             if nodes.is_empty() {
-                // This goal has realy been achieved
+                // This goal has really been achieved
                 None
             } else {
                 let mut effects: Vec<_> = get_effects_from_plan(nodes).collect();

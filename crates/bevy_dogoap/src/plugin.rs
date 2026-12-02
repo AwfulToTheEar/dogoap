@@ -3,7 +3,7 @@
 use bevy_ecs::intern::Interned;
 use bevy_ecs::schedule::ScheduleLabel;
 
-use crate::{planner};
+use crate::planner;
 use crate::prelude::*;
 
 /// Setups the [`Planner`] systems in [`DogoapSystems`] to run a specified schedule.
@@ -34,15 +34,16 @@ impl Plugin for DogoapPlugin {
         app.add_systems(
             self.schedule,
             (
-                planner::update_planner_local_state,
-                planner::handle_planner_tasks,
-                planner::execute_plan,
+                planner::update_planner_local_state.in_set(DogoapSystems::UpdateState),
+                (planner::handle_planner_tasks, planner::execute_plan)
+                    .chain()
+                    .in_set(DogoapSystems::RunPlanner),
             )
-                .chain()
-                .in_set(DogoapSystems::RunPlanner),
+                .chain(),
         )
         .add_observer(planner::create_planner_tasks)
         .add_observer(planner::init_planner_local_state)
+        .configure_sets(self.schedule, DogoapSystems::UpdateState)
         .configure_sets(self.schedule, DogoapSystems::RunPlanner);
     }
 }
@@ -50,6 +51,8 @@ impl Plugin for DogoapPlugin {
 /// System set for [`DogoapPlugin`]
 #[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
 pub enum DogoapSystems {
-    /// Updates the planner
+    /// Updates the planner state
+    UpdateState,
+    /// Runs the planner
     RunPlanner,
 }

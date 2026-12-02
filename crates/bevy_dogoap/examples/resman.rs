@@ -414,7 +414,7 @@ fn main() {
                 trigger_replanning,
             )
                 .chain()
-                .before(DogoapSystems::RunPlanner),
+                .before(DogoapSystems::UpdateState),
         )
         // Execution & domain handlers in FixedUpdate
         .configure_sets(
